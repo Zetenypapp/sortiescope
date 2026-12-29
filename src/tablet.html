@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><title>Sortiescope</title>
+<style>
+@font-face{font-family:semi;src:url(/semi.ttf)}@font-face{font-family:big;src:url(/big.ttf)}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#101115;color:#f1f3f6;font:16px semi,system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;left:0;top:0;display:block;touch-action:none}
+form{position:fixed;inset:0;display:grid;place-content:center;gap:14px;text-align:center;background:#101115;padding:20px}form[hidden],p[hidden]{display:none}
+h1{font:700 26px big,sans-serif;margin:0}p{margin:0;color:#a0a7b3}
+input{font:700 32px big,sans-serif;width:230px;padding:10px;text-align:center;letter-spacing:6px;background:#0c0d10;color:#f1f3f6;border:1px solid #2a2d35;border-radius:9px}
+button{font:16px semi,sans-serif;padding:13px;border:0;border-radius:9px;background:#c8f53c;color:#101115}
+input:focus-visible,button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#note{position:fixed;left:0;right:0;top:14px;pointer-events:none;text-align:center;font-size:14px}
+#bars{position:fixed;left:0;right:0;bottom:0;background:#17191e;padding-bottom:env(safe-area-inset-bottom)}
+#bars[hidden],.row[hidden],#sheet[hidden],#open[hidden]{display:none}
+.row{display:flex;gap:6px;padding:6px 8px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}.row::-webkit-scrollbar{display:none}
+.row button,#sheet button,#open{flex:none;min-height:44px;min-width:44px;padding:0 14px;background:#22252c;color:#f1f3f6;white-space:nowrap;touch-action:manipulation}
+.row button[aria-pressed=true],#sheet button[aria-pressed=true]{background:#c8f53c;color:#101115}
+.fix{display:flex}.fix .row{flex:1;min-width:0}.fix>button{margin:6px 8px 6px 0;min-height:44px;background:#22252c;color:#f1f3f6;padding:0 14px}
+#open{position:fixed;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));opacity:.85}
+#sheet{position:fixed;left:0;right:0;max-height:60%;overflow-y:auto;background:#17191e;border-top:1px solid #2a2d35;padding:12px}
+#sheet h2{font:15px semi,sans-serif;color:#a0a7b3;margin:10px 0 8px}#sheet h2:first-child{margin-top:0}#sheet div{display:flex;flex-wrap:wrap;gap:6px}
+</style></head><body>
+<canvas id="c" role="img" aria-label="Your dashboard"></canvas><p id="note" role="status" hidden></p>
+<div id="sheet" hidden></div>
+<div id="bars" hidden><div class="fix" id="map"><div class="row" id="looks" role="group" aria-label="Look of the map"></div><button id="lay" aria-expanded="false">Layers</button><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="me">Centre</button></div>
+<div class="fix"><div class="row" id="show" role="group" aria-label="What to show"></div><button id="hide">Hide</button></div></div>
+<button id="open" hidden>Show menu</button>
+<form id="f" hidden><h1>Sortiescope</h1><label for="i"><p>Type the code from your PC</p></label><input id="i" inputmode="numeric" autocomplete="off" maxlength="6"><button>Open</button><p id="e" role="alert"></p></form>
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d');let code=sessionStorage.code||'',busy=false,again=null,took=[],bad=0,told=Date.now();
+// Goes into the log on the PC, only while that is on there.
+const tell=m=>{if(code)fetch('/log?'+encodeURIComponent(m.slice(0,250)).replace(/%[0-9A-F]{2}/g,'_'),{headers:{'X-Code':code},cache:'no-store'}).catch(()=>{})};
+let errors=0;onerror=(m,f,l,c)=>{if(errors++<20)tell(`error ${m} ${l}:${c}`)};onunhandledrejection=e=>{if(errors++<20)tell('error '+e.reason)};
+const ask=m=>{menu=null;$('f').hidden=false;$('bars').hidden=$('open').hidden=$('sheet').hidden=true;$('e').textContent=m||'';$('i').focus()},note=m=>{$('note').hidden=!m;$('note').textContent=m||''};
+$('f').onsubmit=e=>{e.preventDefault();code=$('i').value.trim();sessionStorage.code=code;menu=null;$('f').hidden=true;tick()};
+let land={};
+function ground(n){if(land.n!==n){land={n};const l=land;fetch('/ground?n='+n,{headers:{'X-Code':code},cache:'no-store'}).then(r=>r.ok?r.blob():Promise.reject()).then(b=>createImageBitmap(b)).then(b=>l.b=b).catch(()=>setTimeout(()=>{if(land===l)land={}},5000))}return land.b}
+function draw(list,w,h){const k=devicePixelRatio||1;if(cv.width!==Math.round(w*k)||cv.height!==Math.round(h*k)){cv.width=Math.round(w*k);cv.height=Math.round(h*k);cv.style.width=w+'px';cv.style.height=h+'px'}g.setTransform(k,0,0,k,0,0);g.fillStyle='#101115';g.fillRect(0,0,w,h);g.lineJoin='round';g.save();
+ for(const c of list){switch(c[0]){
+ case 'c':g.restore();g.save();g.beginPath();g.rect(c[1],c[2],c[3],c[4]);g.clip();break;
+ case 'g':{const b=ground(c[1]);if(b){g.save();g.transform((c[4]-c[2])/b.width,(c[5]-c[3])/b.width,(c[6]-c[2])/b.height,(c[7]-c[3])/b.height,c[2],c[3]);g.drawImage(b,0,0);g.restore()}break}
+ case 'l':g.beginPath();for(let i=3;i<c.length;i+=2)g[i>3?'lineTo':'moveTo'](c[i],c[i+1]);g.strokeStyle=c[1];g.lineWidth=c[2];g.stroke();break;
+ case 'p':g.beginPath();for(let i=2;i<c.length;i+=2)g[i>2?'lineTo':'moveTo'](c[i],c[i+1]);g.closePath();g.fillStyle=c[1];g.fill();break;
+ case 'o':g.beginPath();g.arc(c[1],c[2],c[3],0,7);if(c[4]){g.fillStyle=c[4];g.fill()}if(c[5]){g.strokeStyle=c[5];g.lineWidth=c[6];g.stroke()}break;
+ case 'r':g.beginPath();g.roundRect?g.roundRect(c[1],c[2],c[3],c[4],c[5]):g.rect(c[1],c[2],c[3],c[4]);if(c[6]){g.fillStyle=c[6];g.fill()}if(c[7]){g.strokeStyle=c[7];g.lineWidth=c[8];g.stroke()}break;
+ case 't':g.save();g.translate(c[1],c[2]);g.rotate(c[3]);g.font=c[4]+'px '+c[5]+',semi,system-ui,sans-serif';g.fillStyle=c[6];g.fillText(c[7],0,0);g.restore()}}
+ g.restore()}
+// What was picked here stays on this tablet and changes nothing on the PC.
+let my={show:'',look:'',lay:{},far:92600,x:0,y:0,hide:false},menu=null,quick=0;try{Object.assign(my,JSON.parse(localStorage.my||'{}'))}catch(e){}
+const keep=()=>{try{localStorage.my=JSON.stringify(my)}catch(e){}},isMap=()=>!!menu&&menu.now==='layers';
+const picks=()=>`show=${my.show}&look=${my.look}&lay=${Object.entries(my.lay).map(([k,v])=>k+':'+v).join(',')}`;
+const size=()=>[innerWidth,Math.max(100,innerHeight-($('bars').hidden?0:$('bars').offsetHeight))];
+const but=(t,on,go)=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.setAttribute('aria-pressed',!!on);b.onclick=go;return b};
+const fill=(id,list)=>{const e=$(id),x=e.scrollLeft;e.replaceChildren(...list);e.scrollLeft=x};
+function bars(){const on=!!menu&&!!code&&$('f').hidden;$('bars').hidden=!on||my.hide;$('open').hidden=!on||!my.hide;if(!on||my.hide||!isMap()){$('sheet').hidden=true;$('lay').setAttribute('aria-expanded',false)}if(!on)return;
+ const pick=k=>()=>{my.show=k;keep();load()};$('map').hidden=!isMap();$('map').style.display=isMap()?'':'none';
+ const boards=menu.boards.map((n,i)=>['board-'+i,n]),full=menu.screens.filter(x=>x[0]==='layers').map(x=>[x[0],'Map']),rest=menu.screens.filter(x=>x[0]!=='layers');
+ fill('show',[...boards,...full,...rest].map(([k,n])=>but(n,menu.now===k.replace('-',' '),pick(k))));
+ fill('looks',[['','As on the PC'],...menu.looks.map((n,i)=>[''+i,n])].map(([k,n])=>but(n,my.look===k,()=>{my.look=k;my.lay={};keep();load()})));
+ $('sheet').style.bottom=$('bars').offsetHeight+'px';
+ $('sheet').replaceChildren(...menu.layers.flatMap(([g,l])=>{const h=document.createElement('h2'),d=document.createElement('div');h.textContent=g;d.append(...l.map(([k,n,on])=>but(n,on,()=>{my.lay[k]=on?0:1;keep();load()})));return[h,d]}))}
+async function load(){try{const r=await fetch(`/menu?${picks()}&s=${Math.min(screen.width,screen.height)}`,{headers:{'X-Code':code},cache:'no-store'});if(r.ok){menu=await r.json();bars();quick=3;tick()}}catch(e){}}
+const zoom=k=>{my.far=Math.min(600000,Math.max(1000,my.far*k));keep();quick=3;tick()};
+$('in').onclick=()=>zoom(.6);$('out').onclick=()=>zoom(1/.6);$('me').onclick=()=>{my.x=my.y=0;my.far=92600;keep();quick=3;tick()};
+$('lay').onclick=()=>{const h=!$('sheet').hidden;$('sheet').hidden=h;$('lay').setAttribute('aria-expanded',!h)};
+$('hide').onclick=()=>{my.hide=true;keep();bars();tick()};$('open').onclick=()=>{my.hide=false;keep();bars();tick()};
+// One finger moves the map, two zoom it.
+const fingers=new Map();cv.onpointerdown=e=>{if(isMap()){fingers.set(e.pointerId,[e.clientX,e.clientY]);cv.setPointerCapture(e.pointerId)}};
+cv.onpointerup=cv.onpointercancel=e=>{fingers.delete(e.pointerId);keep()};
+cv.onpointermove=e=>{const a=fingers.get(e.pointerId);if(!a||!isMap())return;const b=[e.clientX,e.clientY],[w,h]=size(),k=my.far/(Math.min(w,h)/2),n=fingers.size;
+ my.x-=(b[0]-a[0])*k/n;my.y-=(b[1]-a[1])*k/n;
+ if(n===2){const o=[...fingers].find(f=>f[0]!==e.pointerId)[1],was=Math.hypot(a[0]-o[0],a[1]-o[1]),now=Math.hypot(b[0]-o[0],b[1]-o[1]);if(was>20&&now>20)my.far=Math.min(600000,Math.max(1000,my.far*was/now))}
+ fingers.set(e.pointerId,b);quick=3;tick()};
+cv.onwheel=e=>{if(isMap()){e.preventDefault();zoom(Math.exp(e.deltaY/400))}};
+async function tick(){clearTimeout(again);if(busy)return;busy=true;const from=performance.now();
+ if(Date.now()-told>60000){told=Date.now();if(took.length)tell(`${took.length} pictures ${Math.round(took.reduce((a,b)=>a+b)/took.length)} ms average ${Math.round(Math.max(...took))} ms most ${bad} failed`);took=[];bad=0}
+ const[w,h]=size();let wait=200;
+ try{const r=await fetch(`/draw?w=${w}&h=${h}&s=${Math.min(screen.width,screen.height)}&${picks()}&far=${my.far.toFixed(0)}&x=${my.x.toFixed(0)}&y=${my.y.toFixed(0)}`,{headers:{'X-Code':code},cache:'no-store'});
+ if(r.status===401){sessionStorage.removeItem('code');ask(code?'That code is not right.':'');busy=false;return}
+ if(r.status===429){ask('Too many tries. Wait a minute.');busy=false;return}
+ const d=await r.json();draw(d.list,w,h);note(d.note);took.push(performance.now()-from);if(!menu)load()}catch(e){bad++;if(!(e instanceof TypeError&&/fetch|load|network/i.test(e.message))&&errors++<20)tell('error '+e);note('No connection to your PC. Trying again…');wait=1500}
+ if(quick>0&&wait===200){quick--;wait=30}busy=false;again=setTimeout(tick,document.hidden?2000:wait)}
+document.fonts.load('16px semi');document.fonts.load('16px big');onresize=()=>{bars();tick()};document.onvisibilitychange=tick;code?tick():ask();
+</script></body></html>

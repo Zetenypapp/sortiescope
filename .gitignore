@@ -1,0 +1,6 @@
+/target
+/mockup/prof*
+/mockup/test/*.png
+/mockup/test/*.html
+/mockup/test/s?.json
+__pycache__

@@ -1,0 +1,25 @@
+[package]
+name = "sortiescope-setup"
+version = "0.1.0"
+edition = "2021"
+description = "Sortiescope's setup window: runs the NSIS installer silently behind its own UI"
+license = "MIT"
+
+[workspace]
+
+[dependencies]
+eframe = { version = "0.37", default-features = false, features = ["glow"] }
+rfd = "0.15"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Registry", "Win32_Foundation"] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"
