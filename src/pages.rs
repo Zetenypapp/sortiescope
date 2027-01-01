@@ -7,12 +7,13 @@ use crate::scopes::{Look, Pic, METAL, P};
 use crate::trips::{jet, Extra, Ring};
 use eframe::egui::{Align2, Color32, Ui};
 use sortiescope::controls::{jerks, window, Hands};
-use sortiescope::danger::{foes, sites, Foe, Site};
+use sortiescope::danger::{foes, harm, sites, Foe, Site};
 use sortiescope::defence::{dodge, Dodge};
 use sortiescope::facts::show;
 use sortiescope::fight::{End, Launch, Study};
 use sortiescope::flight::{Flight, Side};
 use sortiescope::formation::{form, friends, Form, Friend};
+use sortiescope::harm::{plan, Harm, Tables};
 use sortiescope::layers::{things, Thing};
 use sortiescope::now::own_at;
 use sortiescope::plan::{Dangers, Plan};
@@ -43,6 +44,7 @@ pub struct More {
     /// The missile the user picked, by its id.
     pub shot: Option<u64>,
     dodge: Option<(u64, u64, Dodge)>,
+    harm: Harm,
 }
 
 /// Missiles at the player, and which one of them is shown.
@@ -70,6 +72,10 @@ impl More {
                     (self.plan, self.made) = (None, None);
                 }
             }
+            (Some(View::Harm), Some(me)) => {
+                self.sites = sites(f, me, t, false);
+                self.harm.go(f, t);
+            }
             (Some(View::Form), Some(me)) => {
                 self.friends = friends(f, me, t);
                 let near = self.friends.iter().find(|x| x.range < 2000.0 && sortiescope::formation::tanker(&x.plane)).or(self.friends.first());
@@ -93,7 +99,7 @@ impl More {
 
     pub fn extra(&self, o: &Opts) -> Extra<'_> {
         let layers = self.view == Some(View::Map);
-        let rings = self.sites.iter().filter(|_| o.on("map.rings") && !layers).map(|s| Ring { lat: s.lat, lon: s.lon, far: s.reach, name: s.name, inside: s.far < s.reach }).collect();
+        let rings = self.sites.iter().filter(|_| o.on("map.rings") && !layers).map(|s| Ring { lat: s.lat, lon: s.lon, far: s.reach, name: harm(s.name).first().map_or(s.name.into(), |h| format!("{}  {}", s.name, h.1)), inside: s.far < s.reach }).collect();
         Extra { rings, heat: o.on("map.risk").then_some(&self.dangers), plan: self.plan.as_ref(), things: layers.then_some(&self.things) }
     }
 }
@@ -142,7 +148,8 @@ pub fn plan_side(ui: &mut Ui, m: &More, s: &Scene, l: &Look) -> bool {
     button(ui, "Clear the way", false)
 }
 
-pub fn threats_side(ui: &mut Ui, m: &More, l: &Look) {
+/// `seen`: the codes on the radar warning right now.
+pub fn threats_side(ui: &mut Ui, m: &More, l: &Look, seen: &[&str]) {
     ui.add_space(14.0);
     let inside: Vec<_> = m.sites.iter().filter(|x| x.far < x.reach).collect();
     ui.label(big(match inside.len() { 0 => "No air defence reaches you".to_string(), 1 => "1 air defence reaches you".into(), n => format!("{n} air defences reach you") }, 20.0).color(if inside.is_empty() { INK } else { YELLOW }));
@@ -158,6 +165,22 @@ pub fn threats_side(ui: &mut Ui, m: &More, l: &Look) {
         let sub = if gap < 0.0 { format!("You are {} inside", l.far(-gap)) } else { format!("{} until its range", l.far(gap)) };
         let name = if x.n > 1 { format!("{}, {} launchers", x.name, x.n) } else { x.name.to_string() };
         entry(ui, &hour(x.az).to_string(), if gap < 0.0 { YELLOW } else { DIM }, &name, &sub, &l.far(x.far), false);
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(44.0);
+            let codes = harm(x.name);
+            if codes.is_empty() {
+                ui.label(dim("No radar for a HARM").size(12.0));
+            }
+            for (code, number) in codes {
+                let on = seen.contains(code);
+                ui.label(dim(format!("RWR {code}")).size(13.0).color(if on { YELLOW } else { DIM }));
+                ui.label(semi(number.to_string()).size(15.0).color(if on { YELLOW } else { INK }));
+                ui.add_space(6.0);
+            }
+        });
+    }
+    if !m.sites.is_empty() {
+        note(ui, "RWR is what your radar warning shows, yellow while it shows it now. The number is the HARM code: on the UFC in the F/A-18C (HARM page, PB, UFC), on the ICP in the F-16C.");
     }
     title(ui, "Enemy aircraft");
     if m.foes.is_empty() {
@@ -562,4 +585,112 @@ pub fn hands_side(ui: &mut Ui, m: &More, s: &Scene) {
     line(ui, "Rudder left and right", turns(|h| h.rudder), INK);
     line(ui, "Throttle up and down", turns(|h| h.throttle), INK);
     note(ui, "The last numbers count how often you went back the other way in a minute, by at least a quarter of the way. Many of those in level flight or on landing means you are chasing the aircraft: move less and wait for it.");
+}
+
+/// Every radar of the other side once, the one that matters most first: site, name on the radar warning, code.
+fn wanted(m: &More) -> Vec<(&Site, &'static str, u16)> {
+    let mut out: Vec<(&Site, &'static str, u16)> = Vec::new();
+    for x in &m.sites {
+        if let Some(h) = harm(x.name).first().filter(|h| out.iter().all(|o| o.2 != h.1)) {
+            out.push((x, h.0, h.1));
+        }
+    }
+    out
+}
+fn holds(t: &Tables, code: u16) -> Option<usize> {
+    (0..3).find(|i| t[*i].contains(&Some(code)))
+}
+
+/// The codes, large, and what to do with them.
+pub fn harm_codes(g: &Pic, m: &More, s: &Scene, l: &Look) {
+    let list = wanted(m);
+    if list.is_empty() {
+        return g.note("No enemy radar known. Some servers hide them.");
+    }
+    let viper = s.now.plane.starts_with("F-16");
+    let (tables, z) = (m.harm.tables(), g.z.min(1.3));
+    let plan = plan(&tables, m.harm.shown, &list.iter().map(|x| x.2).collect::<Vec<_>>()).filter(|_| viper);
+    let (head, sub, c) = match &plan {
+        Some(p) if p.typed.is_empty() && m.harm.shown == Some(p.table) => (format!("Ready, TBL{} is on", p.table + 1), "It has every radar below.".to_string(), l.color),
+        Some(p) if p.typed.is_empty() => (format!("Select TBL{}", p.table + 1), "It has every radar you need. Nothing to type.".into(), l.color),
+        Some(p) => (format!("Type {} into TBL{}", if p.typed.len() == 1 { "1 code".into() } else { format!("{} codes", p.typed.len()) }, p.table + 1), format!("Then one table finds {}. Or switch tables: each radar says where it is now.", if list.len() > 5 { "the first five" } else { "them all" }), YELLOW),
+        None => ("Codes for the HARM".into(), if s.now.plane.starts_with("F/A-18") { "HARM page, PB, UFC, line 4 (TGT), the code, ENT." } else { "The radars around you." }.into(), INK),
+    };
+    g.text((0.0, 0.0), Align2::LEFT_TOP, &head, 28.0 * z, true, c);
+    g.text((0.0, 38.0 * z), Align2::LEFT_TOP, &sub, 14.0 * z, false, DIM);
+    let top = 68.0 * z;
+    let across = ((g.w / (150.0 * z)) as usize).clamp(1, 5);
+    let (w, h) = ((g.w - 8.0 * (across - 1) as f32) / across as f32, 116.0 * z);
+    for (i, (x, sign, code)) in list.iter().enumerate() {
+        let (px, py) = ((i % across) as f32 * (w + 8.0), top + (i / across) as f32 * (h + 8.0));
+        if py + h > g.h {
+            break;
+        }
+        let on = s.now.threats.iter().any(|t| t.code == *sign);
+        g.fill(px, py, w, h, 8, METAL);
+        g.text((px + 10.0, py + 9.0 * z), Align2::LEFT_TOP, &format!("RWR {sign}"), 14.0 * z, true, if on { YELLOW } else { DIM });
+        g.text((px + w - 10.0, py + 9.0 * z), Align2::RIGHT_TOP, x.name, 13.0 * z, false, DIM);
+        g.text((px + 10.0, py + 32.0 * z), Align2::LEFT_TOP, &code.to_string(), 38.0 * z, true, INK);
+        if viper {
+            let typed = plan.as_ref().and_then(|p| p.typed.iter().find(|t| t.1 == *code).map(|t| (p.table, t.0)));
+            let (say, c) = match (holds(&tables, *code), typed) {
+                (Some(t), _) => (format!("On TBL{}", t + 1), l.color),
+                (None, Some((t, n))) => (format!("Type at TBL{} T{}", t + 1, n + 1), YELLOW),
+                _ => ("On no table".into(), YELLOW),
+            };
+            g.text((px + 10.0, py + h - 10.0 * z), Align2::LEFT_BOTTOM, &say, 13.0 * z, true, c);
+        }
+    }
+}
+
+/// The three tables of the F-16C.
+pub fn harm_tables(g: &Pic, m: &More, s: &Scene, l: &Look) {
+    if !s.now.plane.starts_with("F-16") {
+        return g.note("Only the F-16C has HARM tables.");
+    }
+    let (tables, z, need) = (m.harm.tables(), g.z.min(1.3), wanted(m));
+    let plan = plan(&tables, m.harm.shown, &need.iter().map(|x| x.2).collect::<Vec<_>>());
+    let (w, tall) = ((g.w - 16.0) / 3.0, ((g.h - 34.0 * z) / 5.0).min(40.0 * z));
+    for (i, t) in tables.iter().enumerate() {
+        let x = i as f32 * (w + 8.0);
+        let on = m.harm.shown == Some(i);
+        g.text((x + 8.0, 0.0), Align2::LEFT_TOP, &format!("TBL{}", i + 1), 18.0 * z, true, if on { l.color } else { INK });
+        g.text((x + w - 8.0, 4.0 * z), Align2::RIGHT_TOP, if on { "Selected" } else if m.harm.seen[i] { "Read" } else { "Standard" }, 12.0 * z, false, DIM);
+        for (n, code) in t.iter().enumerate() {
+            let y = 30.0 * z + n as f32 * tall;
+            let typed = plan.as_ref().filter(|p| p.table == i).and_then(|p| p.typed.iter().find(|t| t.0 == n));
+            let wanted = code.is_some_and(|c| need.iter().any(|x| x.2 == c));
+            g.fill(x, y, w, tall - 4.0, 5, if wanted || typed.is_some() { METAL } else { PANEL });
+            let mid = y + tall / 2.0 - 2.0;
+            let c = if wanted { l.color } else { DIM };
+            g.text((x + 8.0, mid), Align2::LEFT_CENTER, &format!("T{}", n + 1), 12.0 * z, false, DIM);
+            g.text((x + 34.0 * z, mid), Align2::LEFT_CENTER, code.map_or("", sortiescope::harm::name), 15.0 * z, true, c);
+            match typed {
+                Some(t) => g.text((x + w - 8.0, mid), Align2::RIGHT_CENTER, &format!("type {}", t.1), 15.0 * z, true, YELLOW),
+                None => g.text((x + w - 8.0, mid), Align2::RIGHT_CENTER, &code.map_or("Empty".into(), |c| c.to_string()), 14.0 * z, false, c),
+            }
+        }
+    }
+}
+
+pub fn harm_side(ui: &mut Ui, m: &More, s: &Scene, l: &Look) {
+    title(ui, "Where they are");
+    if m.sites.is_empty() {
+        note(ui, "None known. Some servers hide them.");
+    }
+    for x in m.sites.iter().filter(|x| !harm(x.name).is_empty()).take(12) {
+        let codes = harm(x.name).iter().map(|h| format!("{} {}", h.0, h.1)).collect::<Vec<_>>().join(", ");
+        entry(ui, &hour(x.az).to_string(), if x.far < x.reach { YELLOW } else { DIM }, x.name, &codes, &l.far(x.far), false);
+    }
+    if s.now.plane.starts_with("F-16") {
+        title(ui, "Switch the table");
+        note(ui, "WPN page on an MFD: press the button at TBL (OSB 2) until it shows the right one.");
+        title(ui, "Type a code");
+        note(ui, "1. On the WPN page press UFC (OSB 5). The HARM page opens on the DED.");
+        note(ui, "2. Up or down on the DED rocker picks the table.");
+        note(ui, "3. The small switch up or down moves the stars to T1 to T5.");
+        note(ui, "4. Type the code and press ENTR. The small switch to RTN goes back.");
+        note(ui, "The tables start as DCS fills them. The app reads yours whenever the WPN page or the HARM page is open.");
+    }
+    note(ui, "The number in front is the direction as on a clock. RWR turns yellow while your radar warning shows it.");
 }

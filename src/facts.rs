@@ -175,11 +175,18 @@ pub fn story(f: &Flight) -> Story {
         let name = |unit: &str, kind: &str| if unit.is_empty() { plain(kind) } else { unit.to_string() };
         let me = |unit: &str| !unit.is_empty() && (unit == pilot || own.and_then(|i| f.tracks.get(&i)).is_some_and(|k| k.info.unit == unit));
         s.kills.push(Kill { t: e.t, by: name(&e.args[0], &e.args[1]), who: name(&e.args[3], &e.args[4]), side: side(e.args.get(2)).or(find(&e.args[0]).map(|k| k.info.side)), mine: me(&e.args[0]), me: me(&e.args[3]), air: planes.contains(e.args[4].as_str()) });
-        if let Some(w) = e.args.get(6) {
-            let shot = s.shots.iter_mut().filter(|m| (m.by == e.args[0] || e.args[0].is_empty() && m.from.and_then(|i| f.tracks.get(&i)).is_some_and(|k| k.info.name == e.args[1])) && missile(w).starts_with(&m.name) && m.end.is_some_and(|g| (g - e.t).abs() < 2.0)).min_by(|a, b| (a.end.unwrap() - e.t).abs().total_cmp(&(b.end.unwrap() - e.t).abs()));
-            if let Some(m) = shot {
-                m.hit = true;
-            }
+        let by = |m: &&Shot| m.by == e.args[0] || e.args[0].is_empty() && m.from.and_then(|i| f.tracks.get(&i)).is_some_and(|k| k.info.name == e.args[1]);
+        let w = e.args.get(6).map_or("", String::as_str);
+        let named = s.shots.iter().filter(by).filter(|m| missile(w).starts_with(&m.name) && m.end.is_some_and(|g| (g - e.t).abs() < 2.0)).min_by(|a, b| (a.end.unwrap() - e.t).abs().total_cmp(&(b.end.unwrap() - e.t).abs()));
+        // DCS often reports a kill seconds after the hit, when the pilot is out or the wreck is down, and then
+        // without a weapon, or with a long name of its own ("3M9M Kub (SA-6 Gainful)" for SA3M9M): it was the killer's missile that went off beside the victim.
+        let near = || s.shots.iter().filter(by).filter(|m| m.end.is_some_and(|g| (0.0..60.0).contains(&(e.t - g)))).filter_map(|m| {
+            let end = f.tracks.get(&m.id)?.samples.last()?;
+            let d = f.tracks.values().filter(|k| k.info.is_aircraft() && k.info.unit == e.args[3] && k.info.name == e.args[4]).filter_map(|k| Some(len(metres(&k.at(end.0)?, &end.1)))).min_by(f64::total_cmp)?;
+            (d < 60.0).then_some((d, m))
+        }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1);
+        if let Some(id) = named.or_else(near).map(|m| m.id) {
+            s.shots.iter_mut().filter(|m| m.id == id).for_each(|m| m.hit = true);
         }
     }
     if s.kills.is_empty() {
@@ -347,12 +354,12 @@ pub fn facts(f: &Flight, s: &Story, n: &Now, screens: &Screens) -> Facts {
     let burn = if lately.is_empty() { flow } else { Some(lately.iter().map(|p| p.flow).sum::<f64>() / lately.len() as f64) };
     (put("burn", burn.map(|v| v * 60.0)), put("used", lately.last().map(|p| p.used)));
     put("bingo", n.fuel.zip(burn).filter(|x| x.1 > 0.01).map(|(a, b)| a / b));
-    (put("flowl", read("engine", 4).map(|v| v * 60.0 * 2.20462)), put("flowr", read("engine", 5).map(|v| v * 60.0 * 2.20462)));
+    (put("flowl", read("engine", 4).map(|v| v * 60.0 * 2.20462)), put("flowr", read("engine", 5).filter(|_| !crate::now::one_engine(&n.plane)).map(|v| v * 60.0 * 2.20462)));
     put("ground", vel.map(|v| v[0].hypot(v[1])));
     // Where the wheels last stood on the ground.
     let path = &s.trip.path[..s.trip.path.partition_point(|p| p.0 <= t)];
     put("home", path.iter().rev().find(|p| p.2.is_some_and(|g| p.1.alt - g < 5.0)).map(|p| { let d = metres(&m, &p.1); d[0].hypot(d[1]) }));
-    for (key, i) in [("rpml", 0), ("rpmr", 1), ("tl", 2), ("tr", 3), ("hyl", 8), ("hyr", 9)] {
+    for (key, i) in [("rpml", 0), ("rpmr", 1), ("tl", 2), ("tr", 3), ("hyl", 8), ("hyr", 9)].into_iter().filter(|x| !matches!(x.1, 1 | 3) || !crate::now::one_engine(&n.plane)) {
         put(key, read("engine", i));
     }
     if !n.stations.is_empty() {
@@ -466,6 +473,23 @@ mod tests {
         let args = ["", k.name.as_str(), "1", "Dagger 1-1", "FA-18C_hornet", "2", f.tracks[&m.id].info.name.as_str()].map(String::from).to_vec();
         f.events.push(crate::flight::Event { t: m.end.unwrap() + 0.1, name: "kill".into(), args });
         assert!(story(&f).shots.iter().any(|s| s.id == m.id && s.hit));
+    }
+
+    #[test]
+    fn a_late_kill_without_a_known_weapon_belongs_to_the_missile_beside_the_victim() {
+        let mut f = crate::sample::flight();
+        let m = story(&f).shots.iter().find(|m| !m.hit && !m.mine && m.end.is_some() && m.from.is_some()).unwrap().clone();
+        let (me, end) = (f.tracks[&1].clone(), m.end.unwrap());
+        let args = ["", f.tracks[&m.from.unwrap()].info.name.as_str(), "1", me.info.unit.as_str(), me.info.name.as_str(), "2", "3M9M Kub (SA-6 Gainful)"].map(String::from).to_vec();
+        f.events.push(crate::flight::Event { t: end + 5.0, name: "kill".into(), args });
+        let hit = |f: &Flight| story(f).shots.iter().any(|s| s.id == m.id && s.hit);
+        for (north, want) in [(20.0, true), (500.0, false)] {
+            let last = f.tracks[&m.id].samples.last().unwrap().0;
+            let mut p = me.at(last).unwrap();
+            p.lat += north / 111_320.0;
+            f.tracks.get_mut(&m.id).unwrap().samples.last_mut().unwrap().1 = p;
+            assert_eq!(hit(&f), want, "{north} m away");
+        }
     }
 
     #[test]

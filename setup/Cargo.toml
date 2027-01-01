@@ -1,6 +1,6 @@
 [package]
 name = "sortiescope-setup"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Sortiescope's setup window: runs the NSIS installer silently behind its own UI"
 license = "MIT"

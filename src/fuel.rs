@@ -61,7 +61,11 @@ pub fn history(f: &Flight) -> Vec<Point> {
     let mut own = None;
     for o in &f.own {
         if o.key == "self" {
-            own = o.values.first().map(|v| *v as u64);
+            let new = o.values.first().map(|v| *v as u64);
+            // Another aircraft: what the last one showed says nothing about it.
+            if new != own {
+                (own, shown, dial) = (new, None, None);
+            }
         }
         if o.key != "engine" || o.values.len() < 6 {
             continue;
@@ -73,7 +77,7 @@ pub fn history(f: &Flight) -> Vec<Point> {
             for line in e.args[1..].iter().flat_map(|a| a.split('\n')) {
                 match line.split_once('\t') {
                     Some(("txt_FUEL_UP", v)) => shown = number(v),
-                    Some(("BASE_SENSOR_FUEL_TOTAL", v)) => dial = v.parse::<f64>().ok().map(|k| k * LB),
+                    Some(("BASE_SENSOR_FUEL_TOTAL", v)) => dial = v.parse::<f64>().ok().filter(|k| *k > 0.0).map(|k| k * LB),
                     None if line == "txt_FUEL_UP" => shown = None,
                     _ => {}
                 }
@@ -122,6 +126,17 @@ mod tests {
         let h = history(&crate::sample::flight());
         let (a, b) = (h[0], h[h.len() - 1]);
         assert!(h.len() > 150 && (a.fuel - 10800.0).abs() < 60.0 && (a.fuel - b.fuel - (b.used - a.used)).abs() < 30.0, "{a:?} {b:?}");
+    }
+
+    #[test]
+    fn a_dial_that_stays_at_zero_is_no_empty_tank() {
+        // The F-16C has the Hornet's value in its cockpit, but it is always 0.
+        let mut f = crate::sample::flight();
+        f.events.retain(|e| e.name != "screen");
+        f.events.push(crate::flight::Event { t: 0.0, name: "screen".into(), args: vec!["cockpit".into(), "BASE_SENSOR_FUEL_TOTAL\t0".into()] });
+        f.events.sort_by(|a, b| a.t.total_cmp(&b.t));
+        assert!(history(&f).iter().all(|p| p.fuel > 1000.0));
+        assert!(crate::now::now(&f, &mut Default::default(), 60.0).fuel.is_some_and(|x| x > 1000.0));
     }
 
     #[test]

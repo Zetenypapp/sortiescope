@@ -262,6 +262,11 @@ pub fn tab(ui: &mut Ui, name: &str, on: bool, tall: f32) -> bool {
             p.line(vec![at(14.5, 4.5), at(15.0, 9.0), at(19.5, 9.5)], s);
             p.line(vec![at(4.0, 14.0), at(8.0, 16.0), at(10.0, 20.0)], s);
         }
+        "HARM" => {
+            p.line_segment([at(5.0, 19.0), at(16.0, 8.0)], s);
+            p.line(vec![at(13.0, 6.5), at(19.0, 5.0), at(17.5, 11.0)], s);
+            p.line(vec![at(4.5, 14.5), at(8.0, 16.0), at(9.5, 19.5)], s);
+        }
         "Systems" => {
             p.circle_stroke(at(12.0, 12.0), 3.0, s);
             p.circle_stroke(at(12.0, 12.0), 6.0, s);

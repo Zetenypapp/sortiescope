@@ -100,7 +100,7 @@ pub struct Ring {
     pub lat: f64,
     pub lon: f64,
     pub far: f64,
-    pub name: &'static str,
+    pub name: String,
     /// The player is in it.
     pub inside: bool,
 }
@@ -216,7 +216,7 @@ pub fn map(g: &Pic, s: &Scene, v: &MapView, l: &Look, picked: Option<i32>, extra
         g.dot(p, 3.0, c);
         if size > 16.0 && named.iter().all(|q| (q.0 - p.0).abs() > 50.0 || (q.1 - p.1).abs() > 14.0) {
             named.push(p);
-            g.text((p.0, p.1 - 6.0), Align2::CENTER_BOTTOM, r.name, 12.0 * z, false, if extra.is_some_and(|e| e.heat.is_some()) { Color32::WHITE } else { c });
+            g.text((p.0, p.1 - 6.0), Align2::CENTER_BOTTOM, &r.name, 12.0 * z, false, if extra.is_some_and(|e| e.heat.is_some()) { Color32::WHITE } else { c });
         }
     }
     let list = if layers.is_some() && layers::get(o, "route", "show") == "Off" { vec![] } else { waypoints(s) };

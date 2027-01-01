@@ -10,6 +10,7 @@ pub mod file;
 pub mod flight;
 pub mod formation;
 pub mod fuel;
+pub mod harm;
 pub mod install;
 pub mod land;
 pub mod layers;

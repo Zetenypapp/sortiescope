@@ -17,6 +17,34 @@ const BIG: [&str; 14] = ["A-50", "KJ-2000", "E-3", "E-2", "IL-7", "Il-7", "An-",
 pub(crate) fn big(name: &str) -> bool {
     BIG.iter().any(|b| name.contains(b))
 }
+/// What the radar warning shows for the radars of an air defence, and the number a HARM wants for each, the one that
+/// guides the missile first. From the tables in the F/A-18C and F-16C manuals of DCS 2.9.34: both use the same numbers.
+/// Empty: it has no radar, so a HARM can't be fired at it.
+pub fn harm(name: &str) -> &'static [(&'static str, u16)] {
+    match name {
+        "SA-2" => &[("2", 126), ("S", 122)],
+        "SA-3" => &[("3", 123), ("S", 122)],
+        "SA-5" => &[("5", 129), ("TS", 130), ("S", 122)],
+        "SA-6" => &[("6", 108)],
+        "SA-8" => &[("8", 117)],
+        "SA-10" => &[("10", 110), ("BB", 104), ("CS", 103)],
+        "SA-11" => &[("11", 115), ("SD", 107)],
+        "SA-13" => &[("13", 118)],
+        "SA-15" => &[("15", 119), ("15", 132)],
+        "SA-19" => &[("19", 120)],
+        "SA-22" => &[("22", 134)],
+        "Shilka" => &[("A", 121)],
+        "HQ-7" => &[("7", 127), ("HQ", 128)],
+        "Patriot" => &[("P", 202)],
+        "Hawk" => &[("HK", 204), ("HK", 203), ("HK", 206)],
+        "NASAMS" => &[("NS", 209)],
+        "Rapier" => &[("RP", 124), ("RT", 125)],
+        "Roland" => &[("RO", 201), ("RO", 205)],
+        "Gepard" => &[("A", 207)],
+        "Vulcan" => &[("A", 208)],
+        _ => &[],
+    }
+}
 /// What pilots call an air defence, and the metres it reaches.
 pub(crate) fn reach(name: &str) -> Option<(&'static str, f64)> {
     REACH.iter().find(|r| name.contains(r.0)).map(|r| (r.1, r.2 * 1000.0))

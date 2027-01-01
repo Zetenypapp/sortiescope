@@ -530,7 +530,7 @@ pub fn sys(g: &Pic, n: &Now, o: &Opts, l: &Look) {
     let count = |v: Option<u32>| v.map_or("?".into(), |v| v.to_string());
     let rpm = |v: Option<f64>| v.map_or("?".into(), |v| format!("{v:.0}%"));
     let rows = [
-        ("Left engine", n.rpm[0].unwrap_or(0.0) as f32, rpm(n.rpm[0])), ("Right engine", n.rpm[1].unwrap_or(0.0) as f32, rpm(n.rpm[1])),
+        ("Left engine", n.rpm[0].unwrap_or(0.0) as f32, rpm(n.rpm[0])), ("Right engine", n.rpm[1].unwrap_or(0.0) as f32, if n.rpm[0].is_some() && n.rpm[1].is_none() { "None".into() } else { rpm(n.rpm[1]) }),
         // Full is what a Hornet carries inside, only for the length of the bar.
         (if low { "Low fuel" } else { "Fuel" }, n.fuel.unwrap_or(0.0) as f32 / 108.0, n.fuel.map_or("?".into(), |f| l.weight(f))),
         ("Chaff", n.chaff.unwrap_or(0) as f32 / 0.6, count(n.chaff)), ("Flares", n.flares.unwrap_or(0) as f32 / 0.6, count(n.flares)),
@@ -624,7 +624,7 @@ fn screen(g: &Pic, n: &Now, o: &Opts, l: &Look, i: usize) {
     } else if begins("HSI_Compass") || begins("SA_") {
         around(g, n, l, page)
     } else {
-        let mut lines: Vec<&str> = page.iter().filter(|(k, v)| v.len() > 1 && !k.starts_with("FPPL_") && !k.starts_with("MENU_")).map(|(_, v)| v.as_str()).collect();
+        let mut lines: Vec<&str> = page.iter().filter(|(k, v)| v.len() > 1 && !v.contains("Unic ID") && !k.starts_with("FPPL_") && !k.starts_with("MENU_")).map(|(_, v)| v.as_str()).collect();
         lines.dedup();
         if lines.is_empty() {
             return g.note("This screen is dark.");

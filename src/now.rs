@@ -206,9 +206,15 @@ fn number(s: &str) -> Option<f64> {
     s[..end].parse().ok()
 }
 
+/// DCS says 0 for a second engine that isn't there.
+pub(crate) fn one_engine(plane: &str) -> bool {
+    ["F-16", "M-2000", "JF-17", "AJS37", "MiG-21", "A-4", "AV8", "Mirage"].iter().any(|p| plane.starts_with(p))
+}
+
 /// `screens` is moved to `t`; keep it between calls, that makes the next one fast.
 pub fn now(f: &Flight, screens: &mut Screens, t: f64) -> Now {
     screens.go(f, t);
+    screens.from = crate::screens::since(&crate::screens::jets(f), t);
     let mut now = Now { t, ..Default::default() };
     let end = f.own.partition_point(|o| o.t <= t);
     let recent: Vec<&Own> = f.own[..end].iter().rev().take_while(|o| o.t > t - 3.0).collect();
@@ -223,8 +229,10 @@ pub fn now(f: &Flight, screens: &mut Screens, t: f64) -> Now {
     (now.me, now.plane, now.side) = (Some(m), plain(&me.info.name), Some(me.info.side));
     let blank = Page::new();
     let page = |n: &str| screens.page(n).unwrap_or(&blank);
-    let (hud, cockpit, warner, ifei) = (page("1"), page("cockpit"), page("7"), page("5"));
-    let ddi = [page("2"), page("3"), page("4")];
+    // The F-16C numbers its screens in its own way: two MFDs and the DED.
+    let viper = now.plane.starts_with("F-16");
+    let (hud, cockpit, warner, ifei) = (page("1"), page("cockpit"), if viper { &blank } else { page("7") }, if viper { &blank } else { page("5") });
+    let ddi = if viper { [page("4"), page("5"), page("6")] } else { [page("2"), page("3"), page("4")] };
     now.screens = ddi.map(Page::clone);
     let shown = |key: &str| ddi.iter().find_map(|p| p.get(key));
     let dial = |key: &str| cockpit.get(key).and_then(|v| v.parse::<f64>().ok());
@@ -276,7 +284,15 @@ pub fn now(f: &Flight, screens: &mut Screens, t: f64) -> Now {
         }
     }
     left.into_iter().for_each(|code| add(code, None, 0.0, &mut now));
-    now.rwr_on = !now.threats.is_empty() || !warner.is_empty() || get("rwr", 0).is_some() && hud.is_empty();
+    // Radar warning, F-16C: codes and what is drawn around them, no directions.
+    let azimuth = page("17");
+    for n in (1..=16).filter(|_| viper) {
+        let has = |k: &str| azimuth.get(&format!("{k}{n}")).or_else(|| azimuth.get(&format!("Enlarged{k}{n}")));
+        let Some(code) = has("ThreatSymbol").filter(|c| !c.is_empty()).cloned() else { continue };
+        let kind = if code == "M" || has("LaunchSymbol").is_some() { Kind::Launch } else { Kind::Scan };
+        now.threats.push(Threat { place: if has("AirborneSymbol").is_some() { 'a' } else { place(&code) }, code, az: None, power: None, kind, friend: false });
+    }
+    now.rwr_on = !now.threats.is_empty() || !warner.is_empty() || !azimuth.is_empty() || get("rwr", 0).is_some() && hud.is_empty();
     now.threats.sort_by(|a, b| a.kind.cmp(&b.kind).then(b.power.unwrap_or(0.0).total_cmp(&a.power.unwrap_or(0.0))));
 
     // Radar, Flaming Cliffs aircraft.
@@ -328,7 +344,7 @@ pub fn now(f: &Flight, screens: &mut Screens, t: f64) -> Now {
             now.contacts.push(c);
         }
     }
-    now.scale = get("radar", 8).filter(|s| *s > 0.0).or_else(|| Some(number(shown("RadarRange_VS_scaleMax")?)? * NM));
+    now.scale = get("radar", 8).filter(|s| *s > 0.0).or_else(|| Some(number(shown("RadarRange_VS_scaleMax").or_else(|| ddi.iter().find(|p| viper && p.keys().any(|k| k.starts_with("FCR_")))?.get("Range_Scale_Value"))?)? * NM));
     now.radar_mode = shown("Radar_mode").cloned().unwrap_or_default();
     now.missile_in = shown("MissileTTG1").and_then(|s| number(s)).or(hud.get("TOF_TTG_VAL").and_then(|s| number(s))).filter(|s| *s > 0.0);
     now.weapon = hud.get("AA_Weapon_type").map_or(String::new(), |w| match w.as_str() { "AC" => "AIM-120C", "AB" => "AIM-120B", "9X" => "AIM-9X", "9M" => "AIM-9M", "7M" | "MH" => "AIM-7", w => w }.into());
@@ -342,9 +358,9 @@ pub fn now(f: &Flight, screens: &mut Screens, t: f64) -> Now {
         (weapon(f, [v[2] as u8, v[3] as u8, v[4] as u8, v[5] as u8], [v[2], v[3], v[4], v[5]]), if v[1].is_finite() { v[1] as u32 } else { 0 })
     }).collect();
     now.gun = get("stations", 1).map(|v| v as u32);
-    now.rpm = [get("engine", 0), get("engine", 1)];
+    now.rpm = [get("engine", 0), get("engine", 1).filter(|_| !one_engine(&now.plane))];
     // DCS gives kilograms for some aircraft and a share of the tank for others.
-    now.fuel = ifei.get("txt_FUEL_UP").and_then(|s| number(s)).or(dial("BASE_SENSOR_FUEL_TOTAL").map(|k| k * 2.20462)).or_else(|| crate::fuel::from_engine(&now.plane, get("engine", 6), get("engine", 7)));
+    now.fuel = ifei.get("txt_FUEL_UP").and_then(|s| number(s)).or(dial("BASE_SENSOR_FUEL_TOTAL").filter(|k| *k > 0.0).map(|k| k * 2.20462)).or_else(|| crate::fuel::from_engine(&now.plane, get("engine", 6), get("engine", 7)));
     // The rest of the Hornet's fuel display: what is inside, and the bingo that was set.
     let shown = |k: &str| ifei.get(k).and_then(|s| number(s));
     (now.inner, now.bingo) = (shown("txt_FUEL_DOWN").or_else(|| get("engine", 7).and_then(|o| Some((now.fuel? - o.max(0.0) * crate::fuel::LB).max(0.0)))), shown("txt_BINGO").filter(|b| *b > 0.0));

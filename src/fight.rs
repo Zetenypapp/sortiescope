@@ -65,7 +65,7 @@ pub fn study(f: &Flight, s: &Story) -> Study {
     let hits = f.hits();
     let planes: Vec<(u64, &Track)> = f.tracks.iter().filter(|(_, k)| k.info.is_aircraft()).map(|(i, k)| (*i, k)).collect();
     let decoys: Vec<&Track> = f.tracks.values().filter(|k| k.info.is_decoy()).collect();
-    let shots: Vec<Launch> = s.shots.iter().filter_map(|m| {
+    let mut shots: Vec<Launch> = s.shots.iter().filter_map(|m| {
         let k = f.tracks.get(&m.id)?;
         // Already on its way when the recording began: nobody saw who fired it.
         if m.from.is_none() && m.t < begin + 1.0 {
@@ -113,6 +113,11 @@ pub fn study(f: &Flight, s: &Story) -> Study {
         }
         Some(out)
     }).collect();
+    // An aircraft that was hit goes on falling for a while: whatever arrives then didn't miss for a reason of its own.
+    let down: Vec<(Option<u64>, f64)> = shots.iter().filter(|m| m.result == End::Kill && m.to.is_some()).map(|m| (m.to, m.end)).collect();
+    for m in shots.iter_mut().filter(|m| m.result == End::Miss && down.iter().any(|d| d.0 == m.to && d.1 < m.end)) {
+        (m.why, m.guess) = ("target was already down", false);
+    }
     let pilot = f.meta.get("pilot").map_or("", String::as_str);
     let own: BTreeSet<u64> = planes.iter().filter(|(_, k)| k.info.human && !pilot.is_empty() && k.info.unit == pilot).map(|p| p.0).chain(s.shots.iter().filter(|m| m.mine).filter_map(|m| m.from)).chain(own_at(f, to).map(|o| o.0)).collect();
     let mut people: Vec<Person> = planes.iter().map(|(id, k)| Person { id: *id, name: if k.info.unit.is_empty() { plain(&k.info.name) } else { k.info.unit.clone() }, plane: plain(&k.info.name), side: k.info.side }).collect();

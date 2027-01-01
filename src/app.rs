@@ -22,6 +22,7 @@ enum Page {
     Route,
     Fuel,
     Threats,
+    Harm,
     Map,
     Weapons,
     Systems,
@@ -42,12 +43,12 @@ impl Page {
     /// The bar on the left: a heading, or none, and its pages.
     const GROUPS: [(&'static str, &'static [(Self, &'static str)]); 4] = [
         ("", &[(Self::Flights, "Flights"), (Self::Record, "Record"), (Self::Settings, "Settings")]),
-        ("Fly", &[(Self::Dash, "Dashboard"), (Self::Map, "Map"), (Self::Threats, "Threat map"), (Self::Sensors, "Sensors"), (Self::Mfd, "MFD"), (Self::Weapons, "Weapons"), (Self::Systems, "Systems"), (Self::Fuel, "Fuel"), (Self::Route, "Route"), (Self::Auto, "Autopilot"), (Self::Form, "Formation"), (Self::Voice, "Callouts"), (Self::Tablet, "Tablet")]),
+        ("Fly", &[(Self::Dash, "Dashboard"), (Self::Map, "Map"), (Self::Threats, "Threat map"), (Self::Harm, "HARM"), (Self::Sensors, "Sensors"), (Self::Mfd, "MFD"), (Self::Weapons, "Weapons"), (Self::Systems, "Systems"), (Self::Fuel, "Fuel"), (Self::Route, "Route"), (Self::Auto, "Autopilot"), (Self::Form, "Formation"), (Self::Voice, "Callouts"), (Self::Tablet, "Tablet")]),
         ("Review", &[(Self::World, "3D view"), (Self::Analysis, "Analysis"), (Self::Defence, "Missile defence"), (Self::Hands, "Controls"), (Self::Landing, "Landing")]),
         ("Create", &[(Self::Cinema, "Cinema")]),
     ];
     fn view(self) -> Option<View> {
-        match self { Self::Dash => Some(View::Dash), Self::Sensors => Some(View::Sensors), Self::Mfd => Some(View::Mfd), Self::Route => Some(View::Route), Self::Fuel => Some(View::Fuel), Self::Threats => Some(View::Threats), Self::Map => Some(View::Map), Self::Weapons => Some(View::Weapons), Self::Systems => Some(View::Systems), Self::Form => Some(View::Form), Self::Defence => Some(View::Defence), Self::Hands => Some(View::Hands), Self::Auto => Some(View::Auto), Self::Landing => Some(View::Landing), Self::Voice => Some(View::Voice), Self::Tablet => Some(View::Tablet), Self::Analysis => Some(View::Analysis), Self::World => Some(View::World), Self::Cinema => Some(View::Cinema), _ => None }
+        match self { Self::Dash => Some(View::Dash), Self::Sensors => Some(View::Sensors), Self::Mfd => Some(View::Mfd), Self::Route => Some(View::Route), Self::Fuel => Some(View::Fuel), Self::Threats => Some(View::Threats), Self::Harm => Some(View::Harm), Self::Map => Some(View::Map), Self::Weapons => Some(View::Weapons), Self::Systems => Some(View::Systems), Self::Form => Some(View::Form), Self::Defence => Some(View::Defence), Self::Hands => Some(View::Hands), Self::Auto => Some(View::Auto), Self::Landing => Some(View::Landing), Self::Voice => Some(View::Voice), Self::Tablet => Some(View::Tablet), Self::Analysis => Some(View::Analysis), Self::World => Some(View::World), Self::Cinema => Some(View::Cinema), _ => None }
     }
 }
 
@@ -116,7 +117,7 @@ impl App {
             a.page = Page::Flights;
         }
         if let Ok(p) = std::env::var("SORTIESCOPE_PAGE") {
-            a.page = match p.as_str() { "flights" => Page::Flights, "settings" => Page::Settings, "dash" => Page::Dash, "sensors" => Page::Sensors, "mfd" => Page::Mfd, "route" => Page::Route, "fuel" => Page::Fuel, "threats" => Page::Threats, "map" => Page::Map, "weapons" => Page::Weapons, "systems" => Page::Systems, "formation" => Page::Form, "defence" => Page::Defence, "controls" => Page::Hands, "auto" => Page::Auto, "landing" => Page::Landing, "voice" => Page::Voice, "tablet" => Page::Tablet, "analysis" => Page::Analysis, "world" => Page::World, "cinema" => Page::Cinema, _ => Page::Record };
+            a.page = match p.as_str() { "flights" => Page::Flights, "settings" => Page::Settings, "dash" => Page::Dash, "sensors" => Page::Sensors, "mfd" => Page::Mfd, "route" => Page::Route, "fuel" => Page::Fuel, "threats" => Page::Threats, "harm" => Page::Harm, "map" => Page::Map, "weapons" => Page::Weapons, "systems" => Page::Systems, "formation" => Page::Form, "defence" => Page::Defence, "controls" => Page::Hands, "auto" => Page::Auto, "landing" => Page::Landing, "voice" => Page::Voice, "tablet" => Page::Tablet, "analysis" => Page::Analysis, "world" => Page::World, "cinema" => Page::Cinema, _ => Page::Record };
         }
         if std::env::var_os("SORTIESCOPE_OPEN").is_some() {
             a.open = Some(SAMPLE.into());

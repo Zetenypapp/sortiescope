@@ -38,6 +38,7 @@ pub enum View {
     Route,
     Fuel,
     Threats,
+    Harm,
     Map,
     Weapons,
     Systems,
@@ -437,7 +438,7 @@ impl Flying {
         if view == View::Cinema {
             egui::Panel::bottom("film").exact_size(152.0).resizable(false).frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(14, 12))).show(ui, |ui| self.strip(ui));
         }
-        if match view { View::Mfd | View::Route | View::Fuel | View::Threats | View::Weapons | View::Systems | View::Form | View::Defence | View::Hands | View::Auto | View::Landing | View::Voice | View::Tablet | View::World | View::Cinema => true, View::Dash => self.desk.edit, View::Map => o.on("map.panel"), _ => self.panel } {
+        if match view { View::Mfd | View::Route | View::Fuel | View::Harm | View::Threats | View::Weapons | View::Systems | View::Form | View::Defence | View::Hands | View::Auto | View::Landing | View::Voice | View::Tablet | View::World | View::Cinema => true, View::Dash => self.desk.edit, View::Map => o.on("map.panel"), _ => self.panel } {
             egui::Panel::right("choices").exact_size(if matches!(view, View::World | View::Cinema) { 276.0 } else { 340.0 }).resizable(false).frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::same(14))).show(ui, |ui| {
                 egui::ScrollArea::vertical().id_salt(self.tab).auto_shrink(false).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 6.0;
@@ -445,7 +446,7 @@ impl Flying {
                         View::Mfd => mfd_choices(ui, o),
                         View::Map => self.map_side(ui, o),
                         View::Route => self.route_side(ui, o),
-                        View::Threats | View::Weapons | View::Systems | View::Form | View::Defence | View::Hands => self.more_side(ui, view, o),
+                        View::Harm | View::Threats | View::Weapons | View::Systems | View::Form | View::Defence | View::Hands => self.more_side(ui, view, o),
                         View::Fuel => {
                             let l = Look::of(o, "");
                             fuels::side(ui, &self.scene(o), &l);
@@ -493,7 +494,7 @@ impl Flying {
                 View::Voice => self.voice_page(ui, o),
                 View::Route => self.route(ui, o),
                 View::Threats | View::Map => self.chart(ui, ui.max_rect(), o, true),
-                View::Weapons | View::Systems | View::Form | View::Defence | View::Hands => self.more_page(ui, view, o),
+                View::Harm | View::Weapons | View::Systems | View::Form | View::Defence | View::Hands => self.more_page(ui, view, o),
                 View::Fuel => {
                     let (a, b) = stack(ui, (ui.max_rect().height() * 0.38).max(150.0));
                     let (s, l) = (self.scene(o), Look::of(o, ""));
@@ -790,6 +791,11 @@ impl Flying {
     fn more_page(&self, ui: &Ui, view: View, o: &Opts) {
         let (s, l, y, m, all) = (self.scene(o), Look::of(o, ""), self.study(), &self.more, ui.max_rect());
         match view {
+            View::Harm => {
+                let (a, b) = stack(ui, all.height() * 0.42);
+                pages::harm_codes(&pane(ui, a, "What to look for", &l), m, &s, &l);
+                pages::harm_tables(&pane(ui, b, "Your tables", &l), m, &s, &l);
+            }
             View::Weapons => {
                 let (a, b) = stack(ui, all.height() * 0.42);
                 let x = a.left() + a.width() * 0.42;
@@ -827,6 +833,7 @@ impl Flying {
             let (s, y, m) = (self.scene(o), self.study(), &self.more);
             match view {
                 View::Threats => clear = pages::plan_side(ui, m, &s, &l),
+                View::Harm => pages::harm_side(ui, m, &s, &l),
                 View::Weapons => pages::weapons_side(ui, &s, y, &l),
                 View::Systems => pages::systems_side(ui, &s, &l),
                 View::Form => lead = pages::formation_side(ui, m, &s, &l),
@@ -845,7 +852,8 @@ impl Flying {
                     o.set(key, on as u8);
                 }
             }
-            pages::threats_side(ui, &self.more, &l);
+            let seen: Vec<String> = self.scene(o).now.threats.iter().map(|x| x.code.clone()).collect();
+            pages::threats_side(ui, &self.more, &l, &seen.iter().map(String::as_str).collect::<Vec<_>>());
             pick(ui, o, "Top of the map", "map.up", &[("North", "North"), ("Heading", "Your heading")]);
         }
         if let Some(l) = lead {

@@ -33,10 +33,12 @@ fn hornet(f: &Flight, own: &dyn Fn(f64) -> Option<Pose>) -> (Vec<(f64, Mode)>, V
     let screens = || f.events.iter().filter(|e| e.name == "screen");
     let (Some(from), Some(to)) = (screens().next().map(|e| e.t), f.own.last().map(|o| o.t)) else { return Default::default() };
     let (mut s, mut chosen, mut off, mut seen) = (Screens::default(), String::new(), Vec::new(), Vec::new());
+    let jets = crate::screens::jets(f);
     for i in 0..=((to - from).clamp(0.0, 1e5)) as usize {
         let t = from + i as f64;
         let Some(me) = own(t) else { continue };
         s.go(f, t);
+        s.from = crate::screens::since(&jets, t);
         let word = |key: &str| ["2", "3", "4"].iter().find_map(|p| s.page(p)?.get(key));
         if let Some(h) = word("AC_heading").and_then(|h| h.trim_end_matches('°').parse::<f64>().ok()) {
             off.push(wrap(me.heading - h.to_radians()));

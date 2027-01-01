@@ -1,6 +1,6 @@
 //! The text on the cockpit displays. DCS sends whole pages; a recording only keeps what changed, as
 //! "screen" events: display number, then `name\tvalue` for each new value and `name` for what went.
-use crate::flight::{Event, Flight};
+use crate::flight::{Event, Flight, Track};
 use std::collections::{BTreeMap, HashMap};
 
 pub type Page = BTreeMap<String, String>;
@@ -126,6 +126,20 @@ pub struct Screens {
     /// When each cockpit value last changed. Values of a part that is off just stop.
     changed: HashMap<String, f64>,
     read: HashMap<String, f64>,
+    /// Pages last written before this belong to another type of aircraft, see `since`.
+    pub from: f64,
+}
+
+/// Every aircraft the player flew.
+pub fn jets(f: &Flight) -> Vec<&Track> {
+    let pilot = f.meta.get("pilot").map_or("", String::as_str);
+    f.tracks.values().filter(|k| k.info.is_aircraft() && k.info.human && !pilot.is_empty() && k.info.unit == pilot && !k.samples.is_empty()).collect()
+}
+/// When the player left the last aircraft of another type. DCS never clears its screens, so they would stay for good.
+pub fn since(jets: &[&Track], t: f64) -> f64 {
+    let start = |k: &Track| k.samples[0].0;
+    let Some(me) = jets.iter().filter(|k| start(k) <= t).max_by(|a, b| start(a).total_cmp(&start(b))) else { return 0.0 };
+    jets.iter().filter(|k| start(k) <= t && k.info.name != me.info.name).filter_map(|k| k.samples.last()).map(|s| s.0).fold(0.0, f64::max)
 }
 
 impl Screens {
@@ -147,7 +161,7 @@ impl Screens {
         }
     }
     pub fn page(&self, n: &str) -> Option<&Page> {
-        self.pages.get(n)
+        self.pages.get(n).filter(|_| self.read(n) >= self.from)
     }
     /// When something on this page last changed.
     pub fn read(&self, n: &str) -> f64 {
